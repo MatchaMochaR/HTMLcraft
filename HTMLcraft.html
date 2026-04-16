@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTML Craft - Microsoft Programmer Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        canvas { display: block; }
+
+        /* Crosshair */
+        #crosshair {
+            position: absolute; top: 50%; left: 50%; width: 20px; height: 20px;
+            transform: translate(-50%, -50%); pointer-events: none;
+        }
+        #crosshair::before, #crosshair::after {
+            content: ''; position: absolute; background: white; opacity: 0.8;
+        }
+        #crosshair::before { top: 50%; left: 0; width: 100%; height: 2px; margin-top: -1px; }
+        #crosshair::after { left: 50%; top: 0; width: 2px; height: 100%; margin-left: -1px; }
+
+        /* UI HUD */
+        #hud {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 4px; background: rgba(0, 0, 0, 0.5); padding: 4px;
+            border: 2px solid #333; pointer-events: auto;
+        }
+        .slot {
+            width: 50px; height: 50px; background: #8b8b8b; border: 3px solid #373737;
+            display: flex; align-items: center; justify-content: center; position: relative;
+        }
+        .slot.active { border-color: white; background: #bdbdbd; transform: scale(1.1); z-index: 10; }
+        .slot-key { position: absolute; top: 1px; left: 3px; font-size: 10px; color: #333; font-weight: bold; }
+        .slot-icon { font-size: 24px; }
+
+        #level-card {
+            position: absolute; top: 20px; left: 20px; color: white;
+            background: rgba(0, 0, 0, 0.6); padding: 15px; border-left: 5px solid #0078d4;
+            pointer-events: none;
+        }
+
+        #blocker {
+            position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.8);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            color: white; text-align: center; cursor: pointer; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="blocker">
+        <h1 style="color: #0078d4; margin-bottom: 0;">HTML CRAFT</h1>
+        <p style="opacity: 0.7;">Microsoft Developer Assignment</p>
+        <div style="background: #222; padding: 20px; border-radius: 8px; border: 1px solid #444; margin-top: 20px;">
+            <p><strong>W, A, S, D</strong> - Bergerak | <strong>MOUSE</strong> - Melihat</p>
+            <p><strong>Klik Kiri</strong> - Hancurkan | <strong>Klik Kanan</strong> - Bangun</p>
+            <p><strong>Angka 1-4</strong> - Pilih Item | <strong>ESC</strong> - Pause</p>
+            <h2 style="margin-top: 20px; color: #55ff55;">Klik Untuk Memulai</h2>
+        </div>
+    </div>
+
+    <div id="level-card">
+        <div id="lvl-title" style="font-weight: bold; font-size: 20px;">Project: &lt;index.html&gt;</div>
+        <div id="lvl-desc" style="color: #ccc; font-size: 14px;">Misi: Gunakan Dirt (HTML) untuk pondasi dasar.</div>
+    </div>
+
+    <div id="crosshair"></div>
+
+    <div id="hud">
+        <div class="slot active" data-index="0"><span class="slot-key">1</span><span class="slot-icon">⚔️</span></div>
+        <div class="slot" data-index="1"><span class="slot-key">2</span><span class="slot-icon">🕯️</span></div>
+        <div class="slot" data-index="2"><span class="slot-key">3</span><span class="slot-icon">🟫</span></div>
+        <div class="slot" data-index="3"><span class="slot-key">4</span><span class="slot-icon">🟩</span></div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- Inisialisasi State ---
+        let selectedIndex = 0;
+        const items = ['sword', 'torch', 'html_dirt', 'body_grass'];
+        
+        // --- Setup Scene & Camera ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb); // Langit biru
+        scene.fog = new THREE.Fog(0x87ceeb, 10, 50);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // --- Pencahayaan ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(20, 40, 20);
+        sun.castShadow = true;
+        scene.add(sun);
+
+        // --- Dunia (Voxel) ---
+        const blocks = [];
+        const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+        
+        const mats = {
+            dirt: new THREE.MeshLambertMaterial({ color: 0x8b4513 }),
+            grass: new THREE.MeshLambertMaterial({ color: 0x4caf50 }),
+            stone: new THREE.MeshLambertMaterial({ color: 0x808080 }),
+            torch: new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0xff5500 })
+        };
+
+        // Membuat lantai dasar
+        for(let x = -15; x < 15; x++) {
+            for(let z = -15; z < 15; z++) {
+                const mesh = new THREE.Mesh(boxGeo, x % 2 === 0 ? mats.grass : mats.dirt);
+                mesh.position.set(x, -1, z);
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+                blocks.push(mesh);
+            }
+        }
+
+        // --- Kontrol Pergerakan ---
+        let moveF = false, moveB = false, moveL = false, moveR = false, canJump = false;
+        let velocity = new THREE.Vector3();
+        let direction = new THREE.Vector3();
+
+        const blocker = document.getElementById('blocker');
+        blocker.addEventListener('click', () => document.body.requestPointerLock());
+
+        document.addEventListener('pointerlockchange', () => {
+            blocker.style.display = document.pointerLockElement === document.body ? 'none' : 'flex';
+        });
+
+        // Mouse Look
+        let pitch = 0, yaw = 0;
+        document.addEventListener('mousemove', (e) => {
+            if (document.pointerLockElement !== document.body) return;
+            yaw -= e.movementX * 0.002;
+            pitch -= e.movementY * 0.002;
+            pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+        });
+
+        document.addEventListener('keydown', (e) => {
+            switch(e.code) {
+                case 'KeyW': moveF = true; break;
+                case 'KeyS': moveB = true; break;
+                case 'KeyA': moveL = true; break;
+                case 'KeyD': moveR = true; break;
+                case 'Space': if(canJump) velocity.y += 5; canJump = false; break;
+                case 'Digit1': setSlot(0); break;
+                case 'Digit2': setSlot(1); break;
+                case 'Digit3': setSlot(2); break;
+                case 'Digit4': setSlot(3); break;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            switch(e.code) {
+                case 'KeyW': moveF = false; break;
+                case 'KeyS': moveB = false; break;
+                case 'KeyA': moveL = false; break;
+                case 'KeyD': moveR = false; break;
+            }
+        });
+
+        function setSlot(idx) {
+            selectedIndex = idx;
+            document.querySelectorAll('.slot').forEach((s, i) => {
+                s.classList.toggle('active', i === idx);
+            });
+        }
+
+        // --- Interaksi Dunia ---
+        const raycaster = new THREE.Raycaster();
+        window.addEventListener('mousedown', (e) => {
+            if (document.pointerLockElement !== document.body) return;
+
+            raycaster.setFromCamera(new THREE.Vector2(), camera);
+            const intersects = raycaster.intersectObjects(blocks);
+
+            if (e.button === 0) { // Klik Kiri: Hancurkan
+                if (intersects.length > 0 && intersects[0].distance < 5) {
+                    const obj = intersects[0].object;
+                    scene.remove(obj);
+                    blocks.splice(blocks.indexOf(obj), 1);
+                }
+            } else if (e.button === 2) { // Klik Kanan: Bangun
+                if (intersects.length > 0 && intersects[0].distance < 5) {
+                    const hit = intersects[0];
+                    const pos = hit.object.position.clone().add(hit.face.normal);
+                    
+                    let material;
+                    const item = items[selectedIndex];
+                    
+                    if (item === 'sword') return; // Pedang tidak bisa membangun
+                    
+                    if (item === 'torch') {
+                        material = mats.torch;
+                        const pLight = new THREE.PointLight(0xffaa00, 1.5, 6);
+                        pLight.position.copy(pos);
+                        scene.add(pLight);
+                    } else if (item === 'html_dirt') {
+                        material = mats.dirt;
+                    } else {
+                        material = mats.grass;
+                    }
+
+                    const newBlock = new THREE.Mesh(boxGeo, material);
+                    newBlock.position.copy(pos);
+                    newBlock.castShadow = true;
+                    newBlock.receiveShadow = true;
+                    scene.add(newBlock);
+                    blocks.push(newBlock);
+                }
+            }
+        });
+
+        // --- Loop Animasi ---
+        const clock = new THREE.Clock();
+        camera.position.set(0, 1.6, 5);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if (document.pointerLockElement === document.body) {
+                // Fisika sederhana
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+                velocity.y -= 9.8 * 1.5 * delta;
+
+                direction.z = Number(moveF) - Number(moveB);
+                direction.x = Number(moveR) - Number(moveL);
+                direction.normalize();
+
+                if (moveF || moveB) velocity.z -= direction.z * 100.0 * delta;
+                if (moveL || moveR) velocity.x -= direction.x * 100.0 * delta;
+
+                camera.translateX(-velocity.x * delta);
+                camera.translateZ(-velocity.z * delta);
+                camera.position.y += (velocity.y * delta);
+
+                if (camera.position.y < 1.6) {
+                    velocity.y = 0;
+                    camera.position.y = 1.6;
+                    canJump = true;
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Responsive
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Disable Context Menu (Klik Kanan)
+        window.addEventListener('contextmenu', e => e.preventDefault());
+
+    </script>
+</body>
+</html>
